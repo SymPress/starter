@@ -4,6 +4,10 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
+## 1.2.8 — 2026-11-28
+
+- Update the locked Symfony components to 8.1.12 for the November 25 security advisories.
+
 ## 1.2.7 — 2026-11-23
 
 - Deploy: `deploy:permissions` changes only entries owned by the deploy user in shared `uploads` and `var/log`; deploys no longer fail once PHP-FPM has written media or logs there.
