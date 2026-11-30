@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "792ffce57a4cade03018ac6587e857c8",
+    "content-hash": "21c6cec393d796cf48733c75f59beaac",
     "packages": [
         {
             "name": "composer/ca-bundle",
@@ -4945,16 +4945,16 @@
         },
         {
             "name": "sympress/runtime",
-            "version": "v1.3.6",
+            "version": "v1.3.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/runtime.git",
-                "reference": "0e823c79f104f064c4a6185c61afbe3eb9a2f3ea"
+                "reference": "55bac1932c627aa1399fa8679d0faab1947560f7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/runtime/zipball/0e823c79f104f064c4a6185c61afbe3eb9a2f3ea",
-                "reference": "0e823c79f104f064c4a6185c61afbe3eb9a2f3ea",
+                "url": "https://api.github.com/repos/SymPress/runtime/zipball/55bac1932c627aa1399fa8679d0faab1947560f7",
+                "reference": "55bac1932c627aa1399fa8679d0faab1947560f7",
                 "shasum": ""
             },
             "require": {
@@ -5020,8 +5020,8 @@
                 "issues": "https://github.com/SymPress/runtime/issues",
                 "source": "https://github.com/SymPress/runtime"
             },
-            "time": "2026-11-28T20:53:28+00:00",
-            "published-time": "2026-11-28T20:53:43+00:00"
+            "time": "2026-11-30T12:25:06+00:00",
+            "published-time": "2026-11-30T12:25:22+00:00"
         },
         {
             "name": "sympress/wp-cli-console",
