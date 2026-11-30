@@ -127,6 +127,8 @@ builds on production. Failed pre-switch checks leave the current release active;
 before acquiring the lock preserves any existing deployment lock. The database
 is not automatically migrated or rolled back.
 
+For staging, set `WORDPRESS_ENV=staging` and `WP_DEBUG=false` in the private deployment environment. The recipe runs the strict production Doctor checks on both stages.
+
 Leave `APP_CACHE_DIR` and `APP_BUILD_DIR` unset in the site and PHP-FPM pool. The recipe verifies the selected cache and build directory through the pool socket before promotion and after the FPM reload. If the reloaded pool selects a different directory, the recipe restores the previous release when one exists.
 
 The deploy identity owns release files. The permission step assigns the selected

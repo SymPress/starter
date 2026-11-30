@@ -4,6 +4,10 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
+## 1.2.9 — 2026-11-30
+
+- Require Runtime 1.3.7 so PHP-FPM can verify read-only WordPress configuration and content during staging deployments.
+
 ## 1.2.8 — 2026-11-30
 
 - Warm a private kernel cache as the PHP-FPM user for each release.
