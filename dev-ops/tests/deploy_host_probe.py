@@ -4,6 +4,7 @@ Run as root only inside the disposable deploy-host container. Only the systemd
 reload boundary and public hostname are replaced. The published PHP verifier
 uses real WordPress HTTP over certificate-verified local HTTPS and PHP-FPM.
 """
+import argparse
 import hashlib
 import json
 import os
@@ -31,7 +32,7 @@ def free_port():
         return handle.getsockname()[1]
 
 
-def main():
+def main(stage):
     if os.geteuid() != 0 or os.environ.get('SYMPRESS_DISPOSABLE_DEPLOY_HOST') != '1' or not Path('/usr/sbin/sshd').exists():
         raise RuntimeError('Use the disposable deploy-host container as root.')
     source = Path(__file__).resolve().parents[2]
@@ -112,11 +113,15 @@ def main():
                            f'fastcgi_pass unix:{socket_path};\n}}\n}}\n}}\n')
     database = 'sympress_review_deploy_go'
     run(['mariadb', '-e', f'CREATE DATABASE `{database}`; CREATE USER IF NOT EXISTS go_review@127.0.0.1; GRANT ALL ON `{database}`.* TO go_review@127.0.0.1;'])
-    env_text = ('WORDPRESS_ENV=production\nWP_HOME=https://fixture.invalid\nWP_SITEURL=${WP_HOME}\n'
+    env_text = (f'WORDPRESS_ENV={stage}\n'
+                'WP_HOME=https://fixture.invalid\nWP_SITEURL=${WP_HOME}\n'
                 f'DB_HOST=127.0.0.1:3306\nDB_NAME={database}\nDB_USER=go_review\nDB_PASSWORD=\n'
                 f'APP_SECRET={secrets.token_hex(32)}\n'
                 'SYMPRESS_ENABLE_WORDPRESS_HARDENING=true\nDISALLOW_UNFILTERED_HTML=true\n'
                 'ALLOW_UNFILTERED_UPLOADS=false\nWP_HTTP_BLOCK_EXTERNAL=false\n')
+    if stage == 'staging':
+        # This recipe applies the production Doctor policy to both stages.
+        env_text += 'WP_DEBUG=false\n'
     for path in [payload / '.env', deploy_path / 'shared/.env']:
         path.write_text(env_text)
         path.chmod(0o600)
@@ -190,7 +195,7 @@ def main():
             probe = subprocess.run(['cgi-fcgi', '-bind', '-connect', str(socket_path)], check=True, capture_output=True,
                                    env={'SCRIPT_FILENAME': str(deploy_path / 'shared/sympress-tools/verify-runtime.php'),
                                         'SCRIPT_NAME': '/verify-runtime.php', 'SERVER_PROTOCOL': 'HTTP/1.1',
-                                        'REQUEST_METHOD': 'POST', 'REDIRECT_STATUS': '200', 'SYMPRESS_CACHE_STAGE': 'production',
+                                        'REQUEST_METHOD': 'POST', 'REDIRECT_STATUS': '200', 'SYMPRESS_CACHE_STAGE': stage,
                                         'SYMPRESS_RELEASE_PATH': str(release), **overrides})
             return json.loads(probe.stdout.split(b'\r\n\r\n', 1)[1])['runtime_health']
 
@@ -202,13 +207,16 @@ def main():
                 # PHP-FPM owns the media and logs it writes; the next deploy must not need to change them.
                 for written in ('public/wp-content/uploads/2026/11/fpm.jpg', 'var/log/fpm.log'):
                     run(['sudo', '-u', 'www-data', 'install', '-D', '-m', '0640', '/dev/null', str(deploy_path / 'shared' / written)])
-            output = user_run(['php', str(source / 'deployment/vendor/bin/dep'), '-f', str(recipe), 'deploy', 'production', '-n', '--no-ansi'], cwd=source)
+            output = user_run(['php', str(source / 'deployment/vendor/bin/dep'), '-f', str(recipe), 'deploy', stage, '-n', '--no-ansi'], cwd=source)
             print(output[-600:])
             current = (deploy_path / 'current').resolve(strict=True)
             assert (current / 'vendor/autoload.php').is_file()
             assert (current / 'public/wp/wp-load.php').is_file()
+            for artifact in ('public/wp-config.php', 'public/wp-content'):
+                run(['sudo', '-u', 'www-data', 'test', '-r', str(current / artifact)])
+                run(['sudo', '-u', 'www-data', 'test', '!', '-w', str(current / artifact)])
             assert (current / 'var/cache').stat().st_mode & 0o777 == 0o750
-            cache = current / 'var/cache/production/kernel'
+            cache = current / 'var/cache' / stage / 'kernel'
             assert cache.stat().st_uid == pwd.getpwnam('www-data').pw_uid
             assert cache.stat().st_mode & 0o777 == 0o700
             assert any(cache.glob('meta_*.json')), 'The candidate kernel cache was not warmed.'
@@ -220,7 +228,8 @@ def main():
                 os.chown(legacy, pwd.getpwnam('www-data').pw_uid, -1)
                 marker = legacy / 'retained'
                 marker.touch()
-                (first / 'var/cache/staging').symlink_to(legacy.parent)
+                other_stage = 'staging' if stage == 'production' else 'production'
+                (first / 'var/cache' / other_stage).symlink_to(legacy.parent)
             if iteration == 2:
                 assert not first.exists(), 'Retention must remove the oldest private cache and release.'
                 assert marker.is_file(), 'Legacy shared cache must survive retirement.'
@@ -232,11 +241,11 @@ def main():
                           '--write-out', '%{http_code}', f'https://127.0.0.1:{https_port}/?rest_route=/sympress/v1/health'])
             assert absent.strip() == '404', absent
         assert 'GET / ' in (base / 'https-access.log').read_text()
-        user_run(['php', str(source / 'deployment/vendor/bin/dep'), '-f', str(recipe), 'rollback', 'production', '-n', '--no-ansi'], cwd=source)
+        user_run(['php', str(source / 'deployment/vendor/bin/dep'), '-f', str(recipe), 'rollback', stage, '-n', '--no-ansi'], cwd=source)
         assert (deploy_path / 'current').resolve(strict=True) == previous
         assert not (deploy_path / '.dep/deploy.lock').exists()
         current = previous
-        assert any((current / 'var/cache/production/kernel').glob('meta_*.json'))
+        assert any((current / 'var/cache' / stage / 'kernel').glob('meta_*.json'))
         assert fpm_cache_health(current) == 'ok'
         assert fpm_cache_health(current, APP_BUILD_DIR=str(current / 'var/other-build')) == 'error'
         cache = current / 'var/cache'
@@ -256,13 +265,13 @@ def main():
         with fpm_config.open('a') as stream:
             stream.write(f'env[APP_BUILD_DIR]={alternate_build}\n')
         failed = subprocess.run(['sudo', '-E', '-u', 'sympress-probe', 'php', str(source / 'deployment/vendor/bin/dep'),
-                                 '-f', str(recipe), 'deploy', 'production', '-n', '--no-ansi'],
+                                 '-f', str(recipe), 'deploy', stage, '-n', '--no-ansi'],
                                 cwd=source, env=environment, text=True, capture_output=True, timeout=240)
         assert failed.returncode != 0, failed.stdout + failed.stderr
         assert 'deploy:published-health' in failed.stdout and 'deploy:recover-published' in failed.stdout, failed.stdout
         assert (deploy_path / 'current').resolve(strict=True) == current, failed.stdout + failed.stderr
         assert not (deploy_path / '.dep/deploy.lock').exists()
-        print(json.dumps({'deploys': 3, 'permalinks': ['plain', 'pretty'], 'published_verifier': 'private FPM build ID', 'public_https': 'verified', 'private_package_required': False,
+        print(json.dumps({'stage': stage, 'deploys': 3, 'permalinks': ['plain', 'pretty'], 'published_verifier': 'private FPM build ID', 'public_https': 'verified', 'private_package_required': False,
                           'manual_rollback': 'pass', 'failed_health_rollback': 'pass', 'doctor_identity': 'www-data',
                           'kernel_cache_mode': '0700', 'ssh_agent_forwarding': False, 'fpm_health': 'ok'}))
     except Exception:
@@ -285,4 +294,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--stage', choices=('production', 'staging'), default='production')
+    main(parser.parse_args().stage)
