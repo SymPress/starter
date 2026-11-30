@@ -28,13 +28,21 @@ The deploy identity needs a narrow passwordless sudo rule for
 `/usr/bin/systemctl reload php8.5-fpm` using the selected service. The recipe
 checks the active service and sudo permission before deploy or rollback. Doctor also needs permission to execute
 as the configured PHP identity after the release permissions are applied. With
-the default paths and identity, add this exact command to the host's narrow
+the default paths and identity, add these commands to the host's narrow
 passwordless sudo policy (replace the deploy user and base path as needed).
 This example uses sudo 1.9.10 or newer and matches one release directory name:
 
 ```sudoers
 deploy ALL=(www-data) NOPASSWD: /usr/bin/php ^/srv/sympress/releases/[A-Za-z0-9][A-Za-z0-9._-]*/vendor/bin/runtime doctor --production --database-health --php-user=www-data --json --no-interaction$
+deploy ALL=(www-data) NOPASSWD: /usr/bin/mkdir ^-m 0700 /srv/sympress/releases/[A-Za-z0-9][A-Za-z0-9._-]*/var/cache/(production|staging)/kernel$
+deploy ALL=(www-data) NOPASSWD: /usr/bin/php ^/srv/sympress/releases/[A-Za-z0-9][A-Za-z0-9._-]*/bin/console lint\:container --no-interaction$
+deploy ALL=(www-data) NOPASSWD: /usr/bin/find ^/srv/sympress/releases/[A-Za-z0-9][A-Za-z0-9._-]*/var/cache/(production|staging)/kernel -xdev -depth -mindepth 1 -delete$
 ```
+
+Each release has its own mode-0700 PHP-owned kernel cache at
+`var/cache/<stage>/kernel`. Warmup runs as the configured PHP user before Doctor and promotion.
+Rollback reuses the previous release’s cache. Retention empties the PHP-owned
+cache only when Deployer retires its release.
 
 This checks actual filesystem access, including ACLs, under the PHP identity;
 passing only `--php-user` from the deployment identity cannot establish it.
@@ -119,12 +127,13 @@ builds on production. Failed pre-switch checks leave the current release active;
 before acquiring the lock preserves any existing deployment lock. The database
 is not automatically migrated or rolled back.
 
+Leave `APP_CACHE_DIR` and `APP_BUILD_DIR` unset in the site and PHP-FPM pool. The recipe verifies the selected cache and build directory through the pool socket before promotion and after the FPM reload. If the reloaded pool selects a different directory, the recipe restores the previous release when one exists.
+
 The deploy identity owns release files. The permission step assigns the selected
 PHP group, makes directories 0750 and code/config 0640 (executables 0750), makes
 shared uploads/logs 2770/0660, then runs doctor for the selected PHP identity.
 PHP-FPM receives read/execute access to
-code/config and write access only to uploads/logs/runtime cache as required. Warm
-and seal release-specific compiled kernel caches where supported; use Runtime's
+code/config and write access only to uploads/logs/runtime cache as required. Use Runtime's
 `--php-user=www-data --webroot=.../public` doctor to verify that identity after
 permission provisioning. Never make the project root the HTTP docroot.
 

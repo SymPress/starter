@@ -4,8 +4,9 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
-## 1.2.8 — 2026-11-28
+## 1.2.8 — 2026-11-30
 
+- Warm a private kernel cache as the PHP-FPM user for each release.
 - Update the locked Symfony components to 8.1.12 for the November 25 security advisories.
 
 ## 1.2.7 — 2026-11-23

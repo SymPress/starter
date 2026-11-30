@@ -126,8 +126,9 @@ task('deploy:opcache-reset', static function (): void {
 
 task('deploy:published-health', static function (): void {
     // Verify the active FPM build without requiring a public or private-package REST endpoint.
+    $cacheStage = get('sympress_published', false) ? 'SYMPRESS_CACHE_STAGE={{stage}} ' : '';
     run('set -o pipefail; env -i SCRIPT_FILENAME={{sympress_tools_path}}/verify-runtime.php '
-        . 'SYMPRESS_RELEASE_PATH={{current_path}} SCRIPT_NAME=/verify-runtime.php REQUEST_METHOD=POST '
+        . $cacheStage . 'SYMPRESS_RELEASE_PATH={{current_path}} SCRIPT_NAME=/verify-runtime.php REQUEST_METHOD=POST '
         . 'SERVER_PROTOCOL=HTTP/1.1 REDIRECT_STATUS=200 '
         . '/usr/bin/cgi-fcgi -bind -connect {{php_fpm_socket}} '
         . '| (cd {{current_path}} && {{bin/php}} wp-cli.phar eval-file {{sympress_tools_path}}/verify-build.php)');
@@ -158,6 +159,7 @@ task('deploy:recover-published', static function (): void {
             $previous = escapeshellarg(get('sympress_previous_release'));
             $temporary = '{{deploy_path}}/.sympress-recover-' . bin2hex(random_bytes(8));
             run('ln -s ' . $previous . ' ' . $temporary . ' && mv -Tf ' . $temporary . ' {{current_path}}');
+            set('sympress_published', false);
             invoke('deploy:refresh');
         }
     } finally {
@@ -195,6 +197,17 @@ task('deploy:environment', static function (): void {
         . "\nSYMPRESS_PROJECT_DIR=" . get('deploy_path') . "\n") . ' >> {{release_path}}/.env');
 });
 
+task('deploy:cache-directory', static function (): void {
+    $parent = '{{release_path}}/var/cache/{{stage}}';
+    run('chgrp {{php_group}} {{release_path}} && chmod 0750 {{release_path}}');
+    run('install -d -m 0750 -g {{php_group}} {{release_path}}/var {{release_path}}/var/cache ' . $parent);
+    // Let only the PHP identity create the leaf, then restore the protected parent before booting.
+    run('set -eu; cd ' . $parent . '; if [ ! -e kernel ] && [ ! -L kernel ]; then '
+        . 'trap "setfacl -x u:{{php_user}} ." EXIT; setfacl -m u:{{php_user}}:-wx .; '
+        . 'sudo -n -u {{php_user}} /usr/bin/mkdir -m 0700 ' . $parent . '/kernel; fi; '
+        . 'test ! -L kernel && test -d kernel && test "$(stat -c %u:%a kernel)" = "$(id -u {{php_user}}):700"');
+});
+
 task('deploy:runtime', static function (): void {
     // Generate release-local config without executing a fresh-site installer.
     run('cd {{release_path}} && {{bin/php}} vendor/bin/runtime --skip wpcli --no-interaction');
@@ -212,10 +225,11 @@ task('deploy:permissions', static function (): void {
         run('setfacl -m g:{{log_group}}:--x ' . $ancestor);
     }
     // The deploy identity must be a member of php_group; the FPM identity reads code.
-    run('chgrp -R {{php_group}} {{release_path}}');
-    run('find {{release_path}} -type d -exec chmod 0750 {} +');
-    run('find {{release_path}} -type f ! -perm /111 -exec chmod 0640 {} +');
-    run('find {{release_path}} -type f -perm /111 -exec chmod 0750 {} +');
+    $entries = 'find {{release_path}} -path {{release_path}}/var/cache/{{stage}}/kernel -prune -o ';
+    run($entries . '-exec chgrp -h {{php_group}} {} +');
+    run($entries . '-type d -exec chmod 0750 {} +');
+    run($entries . '-type f ! -perm /111 -exec chmod 0640 {} +');
+    run($entries . '-type f -perm /111 -exec chmod 0750 {} +');
     foreach (['public/wp-content/uploads' => '{{php_group}}', 'var/log' => '{{log_group}}'] as $path => $group) {
         // PHP-FPM owns what it writes here and setgid passes the group on; touch only deploy-user entries.
         $own = '{{deploy_path}}/shared/' . $path . ' -user "$(id -u)"';
@@ -223,7 +237,8 @@ task('deploy:permissions', static function (): void {
         run('find ' . $own . ' -type d -exec chmod 2770 {} +');
         run('find ' . $own . ' -type f -exec chmod 0660 {} +');
     }
-    // Release-specific warmed kernel cache is read-only to FPM under build-ID policy.
+    run('cd {{release_path}} && umask 077 && sudo -n -u {{php_user}} {{bin/php}} '
+        . '{{release_path}}/bin/console lint:container --no-interaction');
     // Exit 1 (fail) aborts here; exit 2 (unknown) is evaluated check by check below.
     assertPhpUserDoctor(run('cd {{release_path}} && (sudo -n -u {{php_user}} {{bin/php}} {{release_path}}/vendor/bin/runtime doctor --production --database-health '
         . '--php-user={{php_user}} --json --no-interaction || test $? -eq 2)'));
@@ -234,7 +249,7 @@ task('deploy:health', static function (): void {
     run('cd {{release_path}} && {{bin/php}} wp-cli.phar core is-installed');
     // File-editing policy belongs to the web SAPI; Runtime intentionally exempts WP-CLI.
     run('set -o pipefail; env -i SCRIPT_FILENAME={{sympress_tools_path}}/verify-runtime.php '
-        . 'SYMPRESS_RELEASE_PATH={{release_path}} SCRIPT_NAME=/verify-runtime.php REQUEST_METHOD=POST '
+        . 'SYMPRESS_RELEASE_PATH={{release_path}} SYMPRESS_CACHE_STAGE={{stage}} SCRIPT_NAME=/verify-runtime.php REQUEST_METHOD=POST '
         . 'SERVER_PROTOCOL=HTTP/1.1 REDIRECT_STATUS=200 '
         . '/usr/bin/cgi-fcgi -bind -connect {{php_fpm_socket}} | grep -Fq ' . escapeshellarg('"runtime_health":"ok"'));
 });
@@ -242,8 +257,32 @@ task('deploy:health', static function (): void {
 task('deploy', [
     'deploy:info', 'deploy:fpm-check', 'deploy:setup', 'deploy:lock', 'deploy:prepare-tools', 'deploy:release',
     'deploy:upload', 'deploy:shared', 'deploy:environment', 'deploy:writable',
-    'deploy:runtime', 'deploy:permissions', 'deploy:health', 'deploy:symlink', 'deploy:refresh', 'deploy:cleanup', 'deploy:unlock',
+    'deploy:cache-directory', 'deploy:runtime', 'deploy:permissions', 'deploy:health', 'deploy:symlink', 'deploy:refresh', 'deploy:cleanup', 'deploy:unlock',
 ]);
+// Deployer can remove the release once its PHP-owned private cache has been emptied.
+before('deploy:cleanup', 'deploy:retire-caches');
+task('deploy:retire-caches', static function (): void {
+    $keep = get('keep_releases');
+    if ($keep <= 0) {
+        return;
+    }
+    foreach (array_slice(get('releases_list'), $keep) as $release) {
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/D', $release)) {
+            throw new \RuntimeException('Invalid release name during cache cleanup.');
+        }
+        $path = '{{deploy_path}}/releases/' . $release;
+        run('test ! -L ' . $path . ' && test "$(readlink -f {{current_path}})" != "$(readlink -f ' . $path . ')"');
+        foreach (['production', 'staging'] as $stage) {
+            $suffix = '/var/cache/' . $stage . '/kernel';
+            $cache = $path . $suffix;
+            if (test('test -d ' . $cache . ' && test "$(realpath ' . $cache . ')" = "$(realpath ' . $path . ')"' . $suffix
+                . ' && test "$(stat -c %u ' . $cache . ')" = "$(id -u {{php_user}})"')) {
+                run('sudo -n -u {{php_user}} /usr/bin/find ' . $cache . ' -xdev -depth -mindepth 1 -delete');
+                run('rmdir ' . $cache);
+            }
+        }
+    }
+});
 before('rollback', 'deploy:fpm-check');
 before('deploy:symlink', 'deploy:remember-current');
 after('deploy:symlink', 'deploy:mark-published');

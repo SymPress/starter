@@ -125,7 +125,16 @@ def main():
     sudoers.write_text('sympress-probe ALL=(www-data) NOPASSWD: /usr/bin/php ^' + str(deploy_path)
                        + '/releases/[A-Za-z0-9][A-Za-z0-9._-]*/vendor/bin/runtime'
                        + ' doctor --production --database-health --php-user=www-data --json --no-interaction$\n')
+    release_rule = str(deploy_path) + '/releases/[A-Za-z0-9][A-Za-z0-9._-]*'
+    with sudoers.open('a') as stream:
+        for binary, arguments in [
+            ('mkdir', '-m 0700 ' + release_rule + '/var/cache/(production|staging)/kernel'),
+            ('php', release_rule + r'/bin/console lint\:container --no-interaction'),
+            ('find', release_rule + '/var/cache/(production|staging)/kernel -xdev -depth -mindepth 1 -delete'),
+        ]:
+            stream.write(f'sympress-probe ALL=(www-data) NOPASSWD: /usr/bin/{binary} ^{arguments}$\n')
     sudoers.chmod(0o440)
+    run(['visudo', '-cf', str(sudoers)])
     environment = os.environ | {'HOME': str(home), 'DEPLOY_HOSTNAME': '127.0.0.1',
                                 'DEPLOY_PORT': str(ssh_port), 'DEPLOY_USER': 'sympress-probe',
                                 'DEPLOY_PATH': str(deploy_path), 'SYMPRESS_RELEASE_DIRECTORY': str(payload),
@@ -167,7 +176,7 @@ def main():
         # The signal command runs as deploy user through a narrow test-only sudo rule.
         with sudoers.open('a') as stream:
             stream.write('sympress-probe ALL=(root) NOPASSWD: /bin/kill -USR2 *\n')
-        recipe.write_text(recipe.read_text().replace("run('kill -USR2", "run('sudo -n /bin/kill -USR2"))
+        recipe.write_text(recipe.read_text().replace("run('kill -USR2", "run('sudo -n /bin/kill -USR2") + "\nset('keep_releases', 2);\n")
         disallowed = subprocess.run([
             'sudo', '-u', 'sympress-probe', 'sudo', '-n', '-l', '-u', 'www-data', '/usr/bin/php',
             str(deploy_path / 'releases/1/extra/vendor/bin/runtime'), 'doctor', '--production',
@@ -177,8 +186,16 @@ def main():
         user_run(['php', 'wp-cli.phar', 'option', 'update', 'permalink_structure', ''])
         user_run(['php', 'wp-cli.phar', 'eval',
                   "if (get_option('permalink_structure') !== '') { WP_CLI::error('Expected plain permalinks.'); }"])
+        def fpm_cache_health(release, **overrides):
+            probe = subprocess.run(['cgi-fcgi', '-bind', '-connect', str(socket_path)], check=True, capture_output=True,
+                                   env={'SCRIPT_FILENAME': str(deploy_path / 'shared/sympress-tools/verify-runtime.php'),
+                                        'SCRIPT_NAME': '/verify-runtime.php', 'SERVER_PROTOCOL': 'HTTP/1.1',
+                                        'REQUEST_METHOD': 'POST', 'REDIRECT_STATUS': '200', 'SYMPRESS_CACHE_STAGE': 'production',
+                                        'SYMPRESS_RELEASE_PATH': str(release), **overrides})
+            return json.loads(probe.stdout.split(b'\r\n\r\n', 1)[1])['runtime_health']
+
         previous = None
-        for iteration in range(2):
+        for iteration in range(3):
             if iteration:
                 previous = current
                 user_run(['php', 'wp-cli.phar', 'option', 'update', 'permalink_structure', '/%postname%/'], cwd=current)
@@ -191,6 +208,22 @@ def main():
             assert (current / 'vendor/autoload.php').is_file()
             assert (current / 'public/wp/wp-load.php').is_file()
             assert (current / 'var/cache').stat().st_mode & 0o777 == 0o750
+            cache = current / 'var/cache/production/kernel'
+            assert cache.stat().st_uid == pwd.getpwnam('www-data').pw_uid
+            assert cache.stat().st_mode & 0o777 == 0o700
+            assert any(cache.glob('meta_*.json')), 'The candidate kernel cache was not warmed.'
+            if iteration == 0:
+                first = current
+                # Retired releases can contain symlinks to a cache in legacy shared storage.
+                legacy = deploy_path / 'shared/legacy-cache/kernel'
+                legacy.mkdir(parents=True)
+                os.chown(legacy, pwd.getpwnam('www-data').pw_uid, -1)
+                marker = legacy / 'retained'
+                marker.touch()
+                (first / 'var/cache/staging').symlink_to(legacy.parent)
+            if iteration == 2:
+                assert not first.exists(), 'Retention must remove the oldest private cache and release.'
+                assert marker.is_file(), 'Legacy shared cache must survive retirement.'
             if iteration:
                 assert (current / 'public/wp-content/uploads/2026/11/fpm.jpg').stat().st_uid == pwd.getpwnam('www-data').pw_uid
             assert not (deploy_path / '.dep/deploy.lock').exists()
@@ -203,24 +236,35 @@ def main():
         assert (deploy_path / 'current').resolve(strict=True) == previous
         assert not (deploy_path / '.dep/deploy.lock').exists()
         current = previous
+        assert any((current / 'var/cache/production/kernel').glob('meta_*.json'))
+        assert fpm_cache_health(current) == 'ok'
+        assert fpm_cache_health(current, APP_BUILD_DIR=str(current / 'var/other-build')) == 'error'
         cache = current / 'var/cache'
         cache.chmod(0o770)
-        negative = subprocess.run(['sudo', '-u', 'www-data', 'php', str(current / 'vendor/bin/runtime'), 'doctor', '--production', '--json', '--php-user=www-data', '-n'],
+        assert fpm_cache_health(current) == 'error'
+
+        negative = subprocess.run(['sudo', '-u', 'www-data', 'env', 'APP_CACHE_DIR=' + str(cache), 'php', str(current / 'vendor/bin/runtime'), 'doctor', '--production', '--json', '--php-user=www-data', '-n'],
                                   cwd=current, text=True, capture_output=True)
         assert negative.returncode != 0
         report = json.loads(negative.stdout)
         assert any(check['id'] == 'kernel.cache' and check['status'] == 'fail' for check in report['checks'])
         cache.chmod(0o750)
-        recipe.write_text(recipe.read_text() + "\ntask('deploy:published-health', static function (): void { throw new \\RuntimeException('Expected health failure after publication.'); });\n")
+        # This pool setting becomes active only on the reload after the candidate is published.
+        alternate_build = base / 'other-build'
+        alternate_build.mkdir(mode=0o700)
+        os.chown(alternate_build, pwd.getpwnam('www-data').pw_uid, -1)
+        with fpm_config.open('a') as stream:
+            stream.write(f'env[APP_BUILD_DIR]={alternate_build}\n')
         failed = subprocess.run(['sudo', '-E', '-u', 'sympress-probe', 'php', str(source / 'deployment/vendor/bin/dep'),
                                  '-f', str(recipe), 'deploy', 'production', '-n', '--no-ansi'],
                                 cwd=source, env=environment, text=True, capture_output=True, timeout=240)
         assert failed.returncode != 0, failed.stdout + failed.stderr
+        assert 'deploy:published-health' in failed.stdout and 'deploy:recover-published' in failed.stdout, failed.stdout
         assert (deploy_path / 'current').resolve(strict=True) == current, failed.stdout + failed.stderr
         assert not (deploy_path / '.dep/deploy.lock').exists()
-        print(json.dumps({'deploys': 2, 'permalinks': ['plain', 'pretty'], 'published_verifier': 'private FPM build ID', 'public_https': 'verified', 'private_package_required': False,
+        print(json.dumps({'deploys': 3, 'permalinks': ['plain', 'pretty'], 'published_verifier': 'private FPM build ID', 'public_https': 'verified', 'private_package_required': False,
                           'manual_rollback': 'pass', 'failed_health_rollback': 'pass', 'doctor_identity': 'www-data',
-                          'cache_mode': '0750', 'ssh_agent_forwarding': False, 'fpm_health': 'ok'}))
+                          'kernel_cache_mode': '0700', 'ssh_agent_forwarding': False, 'fpm_health': 'ok'}))
     except Exception:
         candidates = sorted((deploy_path / 'releases').glob('*'))
         if candidates and socket_path.exists():
