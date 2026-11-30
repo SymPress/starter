@@ -18,7 +18,26 @@ if (!is_string($release) || !preg_match('~^/[A-Za-z0-9/_-]+/releases/[A-Za-z0-9.
 
 $buildId = null;
 try {
+    $stage = $_SERVER['SYMPRESS_CACHE_STAGE'] ?? null;
+    $cache = null;
+    if ($stage !== null) {
+        if (!in_array($stage, ['production', 'staging'], true)) {
+            throw new RuntimeException('Invalid candidate cache stage.');
+        }
+        $cache = $release . '/var/cache/' . $stage . '/kernel';
+        // Check before WordPress boots, so a cold first request cannot satisfy the warmup gate.
+        if (realpath($cache) !== $cache || (fileperms($cache) & 0777) !== 0700 || !glob($cache . '/meta_*.json')) {
+            throw new RuntimeException('The private candidate cache has not been warmed.');
+        }
+    }
     require $release . '/public/wp/wp-load.php';
+    if ($cache !== null) {
+        $kernel = \SymPress\Kernel\App::kernel();
+        if ($kernel === null || realpath($kernel->getCacheDir()) !== $cache || realpath($kernel->getBuildDir()) !== $cache
+            || !\SymPress\Kernel\Kernel\CachePath::ownedByProcess($cache)) {
+            throw new RuntimeException('The PHP-FPM pool selected a different cache or build directory.');
+        }
+    }
     $healthy = in_array(wp_get_environment_type(), ['production', 'staging'], true)
         && !wp_is_file_mod_allowed('capability_edit_themes')
         && defined('DISALLOW_FILE_MODS') && DISALLOW_FILE_MODS
