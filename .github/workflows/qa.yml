@@ -89,5 +89,6 @@ jobs:
             done
             composer install --no-plugins --no-scripts --prefer-dist --no-interaction --no-progress
             composer install --working-dir=deployment --no-plugins --no-scripts --prefer-dist --no-interaction --no-progress
-            python3 dev-ops/tests/deploy_host_probe.py
+            python3 dev-ops/tests/deploy_host_probe.py --stage production
+            python3 dev-ops/tests/deploy_host_probe.py --stage staging
           '
