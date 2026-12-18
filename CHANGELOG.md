@@ -4,6 +4,10 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
+## 1.2.10 — 2026-12-18
+
+- Update affected Symfony components in the lock file to 8.1.15. Update locked Composer to 2.11.4 and composer/installers to 2.4.0.
+
 ## 1.2.9 — 2026-11-30
 
 - Require Runtime 1.3.7 so PHP-FPM can verify read-only WordPress configuration and content during staging deployments.
