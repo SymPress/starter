@@ -4,6 +4,10 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
+## 1.2.11 — 2026-12-23
+
+- Security: pass the host without a port to PHP in the production Nginx configuration, matching the cache key. Previously a request with a foreign port in the `Host` header could store a redirect for all visitors. Render the configuration again, reload Nginx and purge the page cache to activate this change.
+
 ## 1.2.10 — 2026-12-18
 
 - Update affected Symfony components in the lock file to 8.1.15. Update locked Composer to 2.11.4 and composer/installers to 2.4.0.
