@@ -94,7 +94,7 @@ require $argv[1];
             fixture.chmod(0o755)
             public = fixture / 'current/public'
             public.mkdir(parents=True)
-            (public / 'index.php').write_text('<?php echo "private-header-fixture\\n"; echo json_encode(["query" => $_GET, "uri" => $_SERVER["REQUEST_URI"]]);')
+            (public / 'index.php').write_text('<?php echo "private-header-fixture\\n"; echo json_encode(["query" => $_GET, "uri" => $_SERVER["REQUEST_URI"], "host" => $_SERVER["HTTP_HOST"]]);')
             certificate = fixture / 'certificate.pem'
             key = fixture / 'key.pem'
             subprocess.run([OPENSSL, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
@@ -245,6 +245,11 @@ require $argv[1];
                     data = json.loads(mixed.read().split(b'\n', 1)[1])
                     self.assertEqual(data['query'], {'utm_source': 'mixed', 's': 'search'})
                     self.assertEqual(data['uri'], '/index.php?utm_source=mixed&s=search')
+                # The cache key has no port, so PHP must not see one: WordPress would answer with a cacheable redirect.
+                foreign_port = urllib.request.Request(f'https://127.0.0.1:{port}/index.php?s=foreign-port',
+                                                      headers={'Host': '127.0.0.1:1337'})
+                with urllib.request.urlopen(foreign_port, context=context) as response:
+                    self.assertEqual(json.loads(response.read().split(b'\n', 1)[1])['host'], '127.0.0.1')
                 for path, immutable in asset_paths.items():
                     with urllib.request.urlopen(f'https://127.0.0.1:{port}{path}', context=context) as response:
                         self.assertEqual(response.read(), b'first')
