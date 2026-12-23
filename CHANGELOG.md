@@ -4,6 +4,11 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
+## 1.2.12 — 2026-12-23
+
+- Security: keep a target in maintenance without a time limit until a restore or staging sync has succeeded, including the scrub. WordPress ended the previous maintenance mode after ten minutes, so a long or failed sync could put unscrubbed customer data online. Deployments and rollbacks refuse to replace a release with an incomplete restore.
+- End backup maintenance after the database export and the copy of the uploads instead of after compression and encryption, and renew it while they run.
+
 ## 1.2.11 — 2026-12-23
 
 - Security: pass the host without a port to PHP in the production Nginx configuration, matching the cache key. Previously a request with a foreign port in the `Host` header could store a redirect for all visitors. Render the configuration again, reload Nginx and purge the page cache to activate this change.
