@@ -126,6 +126,7 @@ class OperationsTest(unittest.TestCase):
                     member = tarfile.TarInfo(name);member.size = len(data);member.mode = 0o600;tar.addfile(member, io.BytesIO(data))
             identity = tmp / 'key';identity.write_text('test')
             uploads = tmp / 'shared/uploads';uploads.mkdir(parents=True)
+            (tmp / 'public/wp').mkdir(parents=True)
             os.chown(uploads, -1, group);uploads.chmod(0o2770)
             def decrypt(argv):
                 import shutil
@@ -141,6 +142,130 @@ class OperationsTest(unittest.TestCase):
                 with self.subTest(path=path.name):
                     self.assertEqual(oct(path.stat().st_mode & 0o7777), oct(mode))
                     self.assertEqual(path.stat().st_gid, group)
+
+    def assertMaintenance(self, path, active, message=None):
+        # The condition of wp_is_maintenance_mode(), evaluated by the PHP that serves the site.
+        code = 'require $argv[1]; echo (time() - $upgrading) >= 600 ? "over" : "active", is_int($upgrading) ? " int" : "";'
+        result = subprocess.run(['php', '-r', code, str(path)], text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.stdout, 'active' if active else 'over', message or result.stderr)
+
+    def run_backup(self, project, wp=None, encrypt=None):
+        uploads = project / 'uploads'
+        if not uploads.exists():
+            (project / 'public/wp').mkdir(parents=True)
+            (uploads / '2026').mkdir(parents=True)
+            (uploads / '2026/a.jpg').write_bytes(b'jpg')
+        def export(settings, *args):
+            if args[:2] == ('db', 'export'):
+                Path(args[2]).write_text('SELECT 1;')
+            if wp:
+                wp()
+            return b'https://source.test\n'
+        def age(argv, *, stdin=None):
+            if encrypt:
+                encrypt()
+            Path(argv[argv.index('--output') + 1]).write_bytes(stdin.read())
+        output = project / 'out/snapshot.age'
+        output.unlink(missing_ok=True)
+        with patch.object(ops, 'wp', side_effect=export), patch.object(ops, 'command', side_effect=age):
+            ops.backup({'project': project, 'uploads': uploads, 'age_recipient': 'age1test'}, output)
+        return output
+
+    def test_backup_blocks_writes_only_until_the_copy_is_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            lock = project / 'public/wp/.maintenance'
+            seen = []
+            def exporting():
+                self.assertMaintenance(lock, True)
+                self.assertEqual(lock.stat().st_mode & 0o777, 0o644, 'PHP-FPM must be able to read the file.')
+                seen.append('export')
+            def encrypting():
+                self.assertFalse(lock.exists(), 'Compression and encryption must not keep the site in maintenance.')
+                seen.append('encrypt')
+            previous_umask = os.umask(0o077)
+            try:
+                output = self.run_backup(project, exporting, encrypting)
+            finally:
+                os.umask(previous_umask)
+            self.assertEqual((seen[0], seen[-1]), ('export', 'encrypt'))
+            with tarfile.open(output, 'r:gz') as tar:
+                self.assertEqual(sorted(tar.getnames()), ['database.sql', 'manifest.json', 'uploads', 'uploads/2026', 'uploads/2026/a.jpg'])
+                manifest = json.load(tar.extractfile('manifest.json'))
+                self.assertEqual(manifest['home'], 'https://source.test')
+                self.assertEqual(manifest['database_sha256'], ops.hashlib.sha256(tar.extractfile('database.sql').read()).hexdigest())
+
+    def test_backup_lock_is_renewed_but_ends_after_a_killed_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            lock = project / 'public/wp/.maintenance'
+            def expire():
+                os.utime(lock, (1, 1))
+                deadline = ops.time.monotonic() + 5
+                while lock.stat().st_mtime == 1 and ops.time.monotonic() < deadline:
+                    ops.time.sleep(0.01)
+                self.assertMaintenance(lock, True, 'A long backup must renew its lock.')
+            with patch.object(ops, 'RENEW_SECONDS', 0.05):
+                self.run_backup(project, expire)
+            lock.write_text(ops.BACKUP_LOCK)
+            os.utime(lock, (1, 1))
+            self.assertMaintenance(lock, False)
+            self.run_backup(project)
+            self.assertFalse(lock.exists(), 'The leftover of a killed backup is no intended maintenance.')
+
+    def test_backup_keeps_maintenance_it_did_not_enable(self):
+        for prior in ['<?php $upgrading = 1766480000; ?>', ops.RESTORE_LOCK]:
+            with self.subTest(prior=prior), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp).resolve()
+                lock = project / 'public/wp/.maintenance'
+                lock.parent.mkdir(parents=True)
+                (project / 'uploads').mkdir()
+                lock.write_text(prior)
+                self.run_backup(project, lambda: self.assertMaintenance(lock, True))
+                self.assertEqual(lock.read_text(), prior)
+
+    def test_failed_backup_releases_the_site_and_leaves_no_partial_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            for step in ('wp', 'encrypt'):
+                def fail():
+                    if step == 'encrypt':
+                        (project / 'out/snapshot.age').write_bytes(b'partial')
+                    raise RuntimeError('failed')
+                with self.subTest(step=step), self.assertRaises(RuntimeError):
+                    self.run_backup(project, **{step: fail})
+                self.assertFalse((project / 'public/wp/.maintenance').exists())
+                self.assertFalse((project / 'out/snapshot.age').exists())
+
+    def test_failed_staging_sync_stays_locked_without_expiry_until_a_sync_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            source = self.run_backup(project)
+            identity = project / 'key';identity.write_text('test')
+            scrub = project / 'scrub.php';scrub.write_text('<?php')
+            lock = project / 'public/wp/.maintenance'
+            def decrypt(argv):
+                Path(argv[argv.index('--output') + 1]).write_bytes(source.read_bytes())
+            for fails in (True, False):
+                def wp(settings, *args):
+                    if args[:3] == ('option', 'get', 'home'):
+                        return b'https://target.test'
+                    if args[0] == 'eval':
+                        return b'staging' if 'environment' in args[1] else b'blocked'
+                    self.assertMaintenance(lock, True)
+                    os.utime(lock, (1, 1))
+                    if args[0] == 'eval-file' and fails:
+                        raise RuntimeError('scrub failed')
+                    return b''
+                with self.subTest(fails=fails), patch.object(ops, 'wp', side_effect=wp), patch.object(ops, 'command', side_effect=decrypt):
+                    arguments = ({'project': project, 'uploads': project / 'uploads'}, source, identity, 'https://target.test')
+                    if fails:
+                        with self.assertRaisesRegex(RuntimeError, 'remains in maintenance'):
+                            ops.restore(*arguments, staging=True, scrub_script=scrub)
+                        self.assertMaintenance(lock, True, 'Unscrubbed data must never come online by itself.')
+                    else:
+                        ops.restore(*arguments, staging=True, scrub_script=scrub)
+                        self.assertFalse(lock.exists())
 
     def test_log_monitor_uses_cursor_and_sends_only_generic_alert(self):
         with tempfile.TemporaryDirectory() as tmp:

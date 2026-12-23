@@ -296,7 +296,10 @@ recipient. The private decryption identity never belongs on the web host or in
 Git. Backups enable WordPress maintenance, export the DB with a consistent
 transaction, package uploads plus a checksum manifest, encrypt with age and leave
 only a 0600 encrypted archive. Maintenance enabled by the backup is cleared after failure; pre-existing
-maintenance remains active. Set the shared `lock_file` to serialize DB/media operations
+maintenance remains active. Maintenance covers only the export and the copy of the uploads, not
+compression and encryption, and is renewed while they run; after a killed backup it ends by itself
+within ten minutes. The temporary directory needs space for one uncompressed copy of the database
+and uploads. Set the shared `lock_file` to serialize DB/media operations
 across releases.
 Other systems writing media/DB must be quiesced for a paired snapshot. Retention,
 off-host replication and restore drills are operator responsibilities.
@@ -315,7 +318,11 @@ requires `allow_production_restore=true` in private config. It validates age,
 rejects archive links/device/path traversal, checks the database digest, imports,
 performs serialized-aware search-replace (skipping GUIDs), preserves the old uploads
 directory, installs restored media and checks DB/cache. A partial restore stays in
-maintenance and reports failure; it never claims transactionally restored media/DB
+maintenance without a time limit and reports failure, and deployments and rollbacks
+refuse to switch releases until then. Repeat the restore or sync, which ends maintenance
+when it succeeds. `wp maintenance-mode` does not recognize this lock; delete
+`public/wp/.maintenance` by hand only after checking the data. Nginx still serves cached
+pages and uploads during maintenance. A restore never claims transactionally restored media/DB
 or silently rolls back. Use only backups from trusted storage. The archive contains
 production personal data and integration secrets even while encrypted.
 
