@@ -145,6 +145,13 @@ task('deploy:remember-current', static function (): void {
     set('sympress_previous_release', $previous);
 });
 
+task('deploy:restore-lock-check', static function (): void {
+    // The lock of dev-ops/operations.py belongs to one release; another one would publish unscrubbed or partial data.
+    if (test('grep -qsF ' . escapeshellarg('$upgrading = INF') . ' {{current_path}}/public/wp/.maintenance')) {
+        throw new \RuntimeException('A restore or staging sync is running or incomplete. Complete it before switching releases.');
+    }
+});
+
 task('deploy:mark-published', static function (): void {
     set('sympress_published', true);
 });
@@ -285,6 +292,8 @@ task('deploy:retire-caches', static function (): void {
 });
 before('rollback', 'deploy:fpm-check');
 before('deploy:symlink', 'deploy:remember-current');
+before('deploy:symlink', 'deploy:restore-lock-check');
+before('rollback', 'deploy:restore-lock-check');
 after('deploy:symlink', 'deploy:mark-published');
 before('rollback', 'deploy:prepare-tools');
 after('rollback', 'deploy:refresh');

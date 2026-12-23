@@ -179,6 +179,18 @@ class DeployTest(unittest.TestCase):
             self.assertIn('0750', recipe['commands'][0])
             self.assertTrue(all('chmod 0640' in command for command in recipe['commands'][1:]))
 
+    def test_no_release_replaces_one_with_an_incomplete_restore(self):
+        locked = self.probe('deploy:restore-lock-check', PROBE_PREVIOUS_RELEASE='grep finds the lock')
+        self.assertIn('restore or staging sync', locked.stderr)
+        self.assertNotEqual(locked.returncode, 0)
+        unlocked = self.probe('deploy:restore-lock-check')
+        self.assertEqual(unlocked.returncode, 0, unlocked.stderr)
+        hooks = json.loads(unlocked.stdout)['hooks']['before']
+        self.assertIn('deploy:restore-lock-check', hooks['deploy:symlink'])
+        self.assertIn('deploy:restore-lock-check', hooks['rollback'])
+        # deploy.php searches for this text.
+        self.assertIn('$upgrading = INF', (Path(__file__).parents[1] / 'operations.py').read_text())
+
     def test_log_group_membership_is_checked_before_release_changes(self):
         result = self.probe('deploy:fpm-check', SYMPRESS_LOG_GROUP='fixture-logs')
         self.assertEqual(result.returncode, 0, result.stderr)

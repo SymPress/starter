@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Explicit encrypted DB/uploads backup, restore, staging sync, and health checks."""
 import argparse
+import contextlib
 import datetime
 import hashlib
 import fcntl
@@ -13,10 +14,19 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
+
+
+# WordPress ends maintenance once $upgrading is ten minutes old, which INF never is. As it is no int, it also closes
+# the wp_scrape_key exception of WordPress, whose key follows from the timestamp.
+RESTORE_LOCK = '<?php $upgrading = INF;\n'
+# A running backup renews the file time; after a killed one the site comes back by itself.
+BACKUP_LOCK = '<?php $upgrading = (float) filemtime(__FILE__);\n'
+RENEW_SECONDS = 60
 
 
 def command(argv, *, cwd=None, stdout=subprocess.PIPE, stdin=None):
@@ -51,6 +61,46 @@ def digest(path):
     return h.hexdigest()
 
 
+def maintenance_path(settings):
+    return settings['project'] / 'public/wp/.maintenance'
+
+
+def write_maintenance(settings, content):
+    path = maintenance_path(settings)
+    temporary = path.with_name('.maintenance.new')
+    temporary.write_text(content)
+    # PHP-FPM runs as another user than this script, which sets a private umask.
+    temporary.chmod(0o644)
+    os.replace(temporary, path)
+
+
+@contextlib.contextmanager
+def backup_maintenance(settings):
+    path = maintenance_path(settings)
+    prior = path.read_text() if path.is_file() else None
+    if prior == RESTORE_LOCK:
+        yield
+        return
+    write_maintenance(settings, BACKUP_LOCK)
+    done = threading.Event()
+
+    def renew():
+        while not done.wait(RENEW_SECONDS):
+            os.utime(path)
+
+    thread = threading.Thread(target=renew, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+        if prior in (None, BACKUP_LOCK):
+            path.unlink(missing_ok=True)
+        else:
+            write_maintenance(settings, prior)
+
+
 def backup(settings, output):
     output = Path(output).resolve()
     if output.exists() or not settings.get('age_recipient'):
@@ -58,30 +108,34 @@ def backup(settings, output):
     output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix='sympress-backup-') as tmp:
         work = Path(tmp)
-        # Maintenance mode prevents WordPress writes while taking the pair.
-        prior_maintenance = (settings['project'] / 'public/wp/.maintenance').is_file()
-        if not prior_maintenance:
-            wp(settings, 'maintenance-mode', 'activate')
-        try:
-            sql = work / 'database.sql'
+        sql = work / 'database.sql'
+        archive = work / 'backup.tar'
+        # Maintenance prevents WordPress writes while the pair is copied; packing the copy needs no lock.
+        with backup_maintenance(settings):
             wp(settings, 'db', 'export', str(sql), '--single-transaction', '--quick', '--skip-lock-tables')
             uploads = Path(settings.get('uploads', settings['project'] / 'public/wp-content/uploads')).resolve(strict=True)
             if uploads.is_symlink() or not uploads.is_dir():
                 raise ValueError('Uploads must be a real directory; deployment shared symlinks are resolved in config.')
             manifest = {'version': 1, 'home': wp(settings, 'option', 'get', 'home').decode().strip(),
-                        'created': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                        'database_sha256': digest(sql)}
-            (work / 'manifest.json').write_text(json.dumps(manifest))
-            archive = work / 'backup.tar.gz'
-            with tarfile.open(archive, 'w:gz') as tar:
-                tar.add(sql, arcname='database.sql')
-                tar.add(work / 'manifest.json', arcname='manifest.json')
+                        'created': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+            with tarfile.open(archive, 'w') as tar:
                 tar.add(uploads, arcname='uploads', filter=lambda member: member if member.isfile() or member.isdir() else None)
-            command(['age', '--encrypt', '--recipient', settings['age_recipient'], '--output', str(output), str(archive)])
+        manifest['database_sha256'] = digest(sql)
+        (work / 'manifest.json').write_text(json.dumps(manifest))
+        with tarfile.open(archive, 'a') as tar:
+            tar.add(sql, arcname='database.sql')
+            tar.add(work / 'manifest.json', arcname='manifest.json')
+        try:
+            # Piped, so that no second copy of the uploads needs temporary space.
+            with subprocess.Popen(['gzip', '--stdout', str(archive)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as gzip:
+                command(['age', '--encrypt', '--recipient', settings['age_recipient'], '--output', str(output)], stdin=gzip.stdout)
+            if gzip.returncode:
+                raise RuntimeError('Backup compression failed.')
             output.chmod(0o600)
-        finally:
-            if not prior_maintenance:
-                wp(settings, 'maintenance-mode', 'deactivate')
+        except BaseException:
+            # age completes the archive of a truncated stream; never leave that as a backup.
+            output.unlink(missing_ok=True)
+            raise
 
 
 def adopt_permissions(tree, reference):
@@ -122,7 +176,7 @@ def restore(settings, archive, identity, confirm, *, staging=False, scrub_script
         uploads = Path(settings.get('uploads', settings['project'] / 'public/wp-content/uploads')).resolve(strict=True)
         if uploads.is_symlink() or not uploads.is_dir():
             raise ValueError('Uploads target must be a real directory.')
-        wp(settings, 'maintenance-mode', 'activate')
+        write_maintenance(settings, RESTORE_LOCK)
         try:
             wp(settings, 'db', 'import', str(payload / 'database.sql'))
             wp(settings, 'search-replace', manifest['home'], target, '--all-tables-with-prefix', '--skip-columns=guid', '--precise', '--report-changed-only')
@@ -139,7 +193,7 @@ def restore(settings, archive, identity, confirm, *, staging=False, scrub_script
         except Exception:
             # Remain in maintenance after partial DB/data failures; never claim rollback.
             raise RuntimeError('Restore incomplete; target remains in maintenance. Recover from the pre-restore backup.') from None
-        wp(settings, 'maintenance-mode', 'deactivate')
+        maintenance_path(settings).unlink(missing_ok=True)
 
 
 def write_monitor_state(path, value):
