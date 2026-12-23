@@ -319,7 +319,7 @@ rejects archive links/device/path traversal, checks the database digest, imports
 performs serialized-aware search-replace (skipping GUIDs), preserves the old uploads
 directory, installs restored media and checks DB/cache. A partial restore stays in
 maintenance without a time limit and reports failure, and deployments and rollbacks
-refuse to switch releases until then. Repeat the restore or sync, which ends maintenance
+refuse to switch releases while it lasts. Repeat the restore or sync, which ends maintenance
 when it succeeds. `wp maintenance-mode` does not recognize this lock; delete
 `public/wp/.maintenance` by hand only after checking the data. Nginx still serves cached
 pages and uploads during maintenance. A restore never claims transactionally restored media/DB
