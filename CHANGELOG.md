@@ -4,6 +4,10 @@ All notable changes to `sympress/starter` will be documented in this file.
 
 The project follows semantic versioning once the first stable release is tagged.
 
+## 1.2.13 — 2026-12-24
+
+- Update the locked SymPress packages to their current fixes: kernel 1.1.26, monolog-bundle 1.1.12, runtime 1.3.8, wp-cli-console 1.0.8 and profiler 1.4.6.
+
 ## 1.2.12 — 2026-12-23
 
 - Security: keep a target in maintenance without a time limit until a restore or staging sync has succeeded, including the scrub. WordPress ended the previous maintenance mode after ten minutes, so a long or failed sync could put unscrubbed customer data online. Deployments and rollbacks refuse to replace a release with an incomplete restore.
