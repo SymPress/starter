@@ -4821,16 +4821,16 @@
         },
         {
             "name": "sympress/kernel",
-            "version": "v1.1.19",
+            "version": "v1.1.26",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/kernel.git",
-                "reference": "4a5fab9a456e1d59a17ff155b76847f529ec6234"
+                "reference": "3b590ff899b7bfa4e68999ce17867931fa645d16"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/kernel/zipball/4a5fab9a456e1d59a17ff155b76847f529ec6234",
-                "reference": "4a5fab9a456e1d59a17ff155b76847f529ec6234",
+                "url": "https://api.github.com/repos/SymPress/kernel/zipball/3b590ff899b7bfa4e68999ce17867931fa645d16",
+                "reference": "3b590ff899b7bfa4e68999ce17867931fa645d16",
                 "shasum": ""
             },
             "require": {
@@ -4845,13 +4845,16 @@
                 "symfony/console": "^8.0",
                 "symfony/dependency-injection": "^8.1.8",
                 "symfony/event-dispatcher": "^8.0",
-                "symfony/expression-language": "^8.1.12",
+                "symfony/expression-language": "~8.1.15 || ^8.2.2",
                 "symfony/filesystem": "^8.1.11",
-                "symfony/http-foundation": "^8.1.11",
-                "symfony/http-kernel": "^8.1.12",
-                "symfony/routing": "^8.1.12",
+                "symfony/http-foundation": "~8.1.15 || ^8.2.2",
+                "symfony/http-kernel": "~8.1.15 || ^8.2.2",
+                "symfony/routing": "~8.1.15 || ^8.2.2",
                 "symfony/service-contracts": "^3.6",
                 "symfony/yaml": "^8.1.11"
+            },
+            "conflict": {
+                "symfony/error-handler": "<7.4.27 || >=8 <8.1.15 || >=8.2 <8.2.2"
             },
             "require-dev": {
                 "composer/semver": "^3.4",
@@ -4882,30 +4885,30 @@
             "description": "WordPress kernel and shared service container built on Symfony DependencyInjection.",
             "support": {
                 "issues": "https://github.com/SymPress/kernel/issues",
-                "source": "https://github.com/SymPress/kernel/tree/v1.1.19"
+                "source": "https://github.com/SymPress/kernel/tree/v1.1.26"
             },
-            "time": "2026-11-28T18:59:04+00:00",
-            "published-time": "2026-11-28T18:59:18+00:00"
+            "time": "2026-12-23T01:59:31+00:00",
+            "published-time": "2026-12-23T02:01:30+00:00"
         },
         {
             "name": "sympress/monolog-bundle",
-            "version": "v1.1.9",
+            "version": "v1.1.12",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/monolog-bundle.git",
-                "reference": "e2ff4cf7f7a00961061713b5b374e574d7652b13"
+                "reference": "d8adadca36d671efddd02473af75ce42aa80a6a7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/monolog-bundle/zipball/e2ff4cf7f7a00961061713b5b374e574d7652b13",
-                "reference": "e2ff4cf7f7a00961061713b5b374e574d7652b13",
+                "url": "https://api.github.com/repos/SymPress/monolog-bundle/zipball/d8adadca36d671efddd02473af75ce42aa80a6a7",
+                "reference": "d8adadca36d671efddd02473af75ce42aa80a6a7",
                 "shasum": ""
             },
             "require": {
                 "monolog/monolog": "^3.0",
                 "php": "^8.5",
                 "psr/log": "^3.0",
-                "sympress/kernel": "^1.1.1"
+                "sympress/kernel": "^1.1.19"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.94",
@@ -4939,28 +4942,28 @@
             "description": "Monolog integration bundle for the WordPress kernel.",
             "support": {
                 "issues": "https://github.com/SymPress/monolog-bundle/issues",
-                "source": "https://github.com/SymPress/monolog-bundle/tree/v1.1.9"
+                "source": "https://github.com/SymPress/monolog-bundle/tree/v1.1.12"
             },
-            "time": "2026-11-23T03:32:48+00:00",
-            "published-time": "2026-11-23T03:32:57+00:00"
+            "time": "2026-12-23T00:32:46+00:00",
+            "published-time": "2026-12-23T00:33:27+00:00"
         },
         {
             "name": "sympress/runtime",
-            "version": "v1.3.7",
+            "version": "v1.3.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/runtime.git",
-                "reference": "55bac1932c627aa1399fa8679d0faab1947560f7"
+                "reference": "3914098b865fe06fea7e76258109f3105a56aa45"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/runtime/zipball/55bac1932c627aa1399fa8679d0faab1947560f7",
-                "reference": "55bac1932c627aa1399fa8679d0faab1947560f7",
+                "url": "https://api.github.com/repos/SymPress/runtime/zipball/3914098b865fe06fea7e76258109f3105a56aa45",
+                "reference": "3914098b865fe06fea7e76258109f3105a56aa45",
                 "shasum": ""
             },
             "require": {
                 "composer-plugin-api": "^2.6",
-                "composer/composer": "^2.10.3",
+                "composer/composer": "^2.11.4",
                 "composer/semver": "^3.4",
                 "opis/json-schema": "^2.6",
                 "php": "^8.5",
@@ -4969,7 +4972,7 @@
                 "symfony/dotenv": "^8.1",
                 "symfony/event-dispatcher": "^8.1",
                 "symfony/filesystem": "^8.1.11",
-                "symfony/http-client": "^8.1.12",
+                "symfony/http-client": "~8.1.15 || ^8.2.2",
                 "symfony/process": "^8.1"
             },
             "conflict": {
@@ -5021,27 +5024,27 @@
                 "issues": "https://github.com/SymPress/runtime/issues",
                 "source": "https://github.com/SymPress/runtime"
             },
-            "time": "2026-11-30T12:25:06+00:00",
-            "published-time": "2026-11-30T12:25:22+00:00"
+            "time": "2026-12-18T12:42:28+00:00",
+            "published-time": "2026-12-18T12:42:50+00:00"
         },
         {
             "name": "sympress/wp-cli-console",
-            "version": "v1.0.5",
+            "version": "v1.0.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/wp-cli-console.git",
-                "reference": "0fa93b7b913186e8d73862455eccb177c07f9ebd"
+                "reference": "9a963eff05b14d03ea649da049abbbdc057031a7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/wp-cli-console/zipball/0fa93b7b913186e8d73862455eccb177c07f9ebd",
-                "reference": "0fa93b7b913186e8d73862455eccb177c07f9ebd",
+                "url": "https://api.github.com/repos/SymPress/wp-cli-console/zipball/9a963eff05b14d03ea649da049abbbdc057031a7",
+                "reference": "9a963eff05b14d03ea649da049abbbdc057031a7",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.5",
                 "symfony/console": "^8.0",
-                "sympress/kernel": "^1.1.1"
+                "sympress/kernel": "^1.1.19"
             },
             "require-dev": {
                 "sympress/qa": "^0.1.2"
@@ -5073,10 +5076,10 @@
             "description": "Symfony Console wrappers for useful WP-CLI workflows.",
             "support": {
                 "issues": "https://github.com/SymPress/wp-cli-console/issues",
-                "source": "https://github.com/SymPress/wp-cli-console/tree/v1.0.5"
+                "source": "https://github.com/SymPress/wp-cli-console/tree/v1.0.8"
             },
-            "time": "2026-11-06T08:36:16+00:00",
-            "published-time": "2026-11-06T08:36:29+00:00"
+            "time": "2026-12-18T11:58:45+00:00",
+            "published-time": "2026-12-18T11:59:05+00:00"
         },
         {
             "name": "wpackagist-theme/twentytwentyfive",
@@ -5879,11 +5882,11 @@
         },
         {
             "name": "phpstan/phpstan",
-            "version": "2.3.5",
+            "version": "2.4.1",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/645a1bd6bead15fc1b8474137467961d0fa30a79",
-                "reference": "645a1bd6bead15fc1b8474137467961d0fa30a79",
+                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/bbf7021779e4d878e07921175373886dc8464944",
+                "reference": "bbf7021779e4d878e07921175373886dc8464944",
                 "shasum": ""
             },
             "require": {
@@ -5939,8 +5942,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-03T12:14:22+00:00",
-            "published-time": "2026-11-03T12:14:36+00:00"
+            "time": "2026-12-21T22:18:31+00:00",
+            "published-time": "2026-12-21T22:18:53+00:00"
         },
         {
             "name": "phpunit/php-code-coverage",
@@ -7801,16 +7804,16 @@
         },
         {
             "name": "sympress/coding-standards",
-            "version": "v1.1.1",
+            "version": "v1.1.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/coding-standards.git",
-                "reference": "a3460f1ba83e3f4aa99611bb0aa669b61197466c"
+                "reference": "a8391643baad2458645bc2c45c5ea8d2f6b47030"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/coding-standards/zipball/a3460f1ba83e3f4aa99611bb0aa669b61197466c",
-                "reference": "a3460f1ba83e3f4aa99611bb0aa669b61197466c",
+                "url": "https://api.github.com/repos/SymPress/coding-standards/zipball/a8391643baad2458645bc2c45c5ea8d2f6b47030",
+                "reference": "a8391643baad2458645bc2c45c5ea8d2f6b47030",
                 "shasum": ""
             },
             "require": {
@@ -7844,7 +7847,7 @@
             "authors": [
                 {
                     "name": "Brian Schäffner",
-                    "email": "brian.schaeffner@sympress.de",
+                    "email": "brian.schaeffner@sympress.io",
                     "homepage": "https://sympress.de",
                     "role": "Developer"
                 },
@@ -7865,30 +7868,30 @@
             ],
             "support": {
                 "issues": "https://github.com/SymPress/coding-standards/issues",
-                "source": "https://github.com/SymPress/coding-standards/tree/v1.1.1"
+                "source": "https://github.com/SymPress/coding-standards/tree/v1.1.2"
             },
-            "time": "2026-10-02T10:13:10+00:00",
-            "published-time": "2026-10-02T10:19:07+00:00"
+            "time": "2026-11-23T14:14:27+00:00",
+            "published-time": "2026-11-23T14:15:18+00:00"
         },
         {
             "name": "sympress/profiler",
-            "version": "v1.4.3",
+            "version": "v1.4.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SymPress/profiler.git",
-                "reference": "a7d32183247936edeee92727f98c923bf96d413c"
+                "reference": "7a4db1f7fe9537f5700fe3a0527d17b3e38c5125"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SymPress/profiler/zipball/a7d32183247936edeee92727f98c923bf96d413c",
-                "reference": "a7d32183247936edeee92727f98c923bf96d413c",
+                "url": "https://api.github.com/repos/SymPress/profiler/zipball/7a4db1f7fe9537f5700fe3a0527d17b3e38c5125",
+                "reference": "7a4db1f7fe9537f5700fe3a0527d17b3e38c5125",
                 "shasum": ""
             },
             "require": {
                 "ext-json": "*",
                 "php": "^8.5",
                 "symfony/filesystem": "^8.1.11",
-                "sympress/kernel": "^1.1.1"
+                "sympress/kernel": "^1.1.19"
             },
             "require-dev": {
                 "brain/monkey": "^2.6",
@@ -7924,10 +7927,10 @@
             "description": "Profiler and web debug toolbar for the WordPress kernel.",
             "support": {
                 "issues": "https://github.com/SymPress/profiler/issues",
-                "source": "https://github.com/SymPress/profiler/tree/v1.4.3"
+                "source": "https://github.com/SymPress/profiler/tree/v1.4.6"
             },
-            "time": "2026-11-16T13:46:55+00:00",
-            "published-time": "2026-11-16T13:47:05+00:00"
+            "time": "2026-12-18T11:58:11+00:00",
+            "published-time": "2026-12-18T11:58:37+00:00"
         },
         {
             "name": "szepeviktor/phpstan-wordpress",
