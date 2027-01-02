@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   ddev-smoke:
-    uses: sympress/workflows/.github/workflows/ddev-playwright.yml@98bb72150079a555ec9b08db3b2ccb721a44874c # v2.0.3
+    uses: sympress/workflows/.github/workflows/ddev-playwright.yml@fb3cb95801bd4b9baf4e6efae4278f0237be0935 # v2.0.4
     with:
       checkout_ref: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.update_dependencies)) && 'v1.2.9' || '' }}
       php_version: '8.5'
